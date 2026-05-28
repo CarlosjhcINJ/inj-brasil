@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function isSupervisor() {
+      return isAuth() && userProfile().role == 'supervisor';
+    }
+
+    function isNacional() {
+      return isAuth() && userProfile().role == 'nacional';
+    }
+
+    function isAuxiliar() {
+      return isAuth() && userProfile().role == 'auxiliar';
+    }
+
+    function isTopLevel() {
+      return isSupervisor() || isNacional() || isAuxiliar();
+    }
+
+    function isDistrital(districtId) {
+      return isAuth() && userProfile().role == 'distrital'
+             && userProfile().districtId == districtId;
+    }
+
+    function isLocal(churchId) {
+      return isAuth() && userProfile().role == 'local'
+             && userProfile().churchId == churchId;
+    }
+
+    function canDelete() {
+      return isSupervisor() || isNacional();
+    }
+
+    // ---- Usuários ----
+    match /usuarios/{uid} {
+      allow read: if isAuth() && (request.auth.uid == uid || isTopLevel());
+      allow create: if isAuth(); // auto-cadastro (pendente) ou criação pelo admin
+      allow update: if isSupervisor() || isNacional()
+        || (isAuth() && request.auth.uid == uid); // editar próprio perfil
+      allow delete: if isSupervisor();
+    }
+
+    // ---- Distritos ----
+    match /distritos/{id} {
+      allow read: if isAuth();
+      allow create, update: if isSupervisor() || isNacional() || isAuxiliar();
+      allow delete: if canDelete();
+    }
+
+    // ---- Igrejas ----
+    match /igrejas/{id} {
+      allow read: if isAuth();
+      allow create, update: if isTopLevel()
+        || isDistrital(request.resource.data.districtId);
+      allow delete: if canDelete();
+    }
+
+    // ---- Pastores ----
+    match /pastores/{id} {
+      allow read: if isAuth();
+      allow create, update: if isTopLevel()
+        || isDistrital(request.resource.data.districtId)
+        || isLocal(request.resource.data.churchId);
+      allow delete: if canDelete();
+    }
+
+    // ---- Membros ----
+    match /membros/{id} {
+      allow read: if isAuth();
+      allow create, update: if isTopLevel()
+        || isDistrital(request.resource.data.districtId)
+        || isLocal(request.resource.data.churchId);
+      allow delete: if canDelete()
+        || isDistrital(request.resource.data.districtId);
+    }
+
+    // ---- Estatísticas (tempo real) ----
+    match /estatisticas/{id} {
+      allow read: if isAuth();
+      allow write: if isTopLevel()
+        || isDistrital(request.resource.data.districtId)
+        || isLocal(request.resource.data.churchId);
+    }
+
+    // ---- Licenças ----
+    match /licencas/{id} {
+      allow read: if isAuth();
+      allow create: if isAuth();
+      allow update: if isTopLevel()
+        || isDistrital(resource.data.districtId);
+      allow delete: if canDelete();
+    }
+
+    // ---- Transferências ----
+    match /transferencias/{id} {
+      allow read: if isAuth();
+      allow create: if isAuth();
+      allow update: if isSupervisor() || isNacional();
+      allow delete: if canDelete();
+    }
+
+    // ---- Atas ----
+    match /atas/{id} {
+      allow read: if isAuth();
+      allow create: if isAuth();
+      allow update: if isTopLevel()
+        || isDistrital(resource.data.districtId);
+      allow delete: if canDelete();
+    }
+
+    // ---- Propriedades ----
+    match /propriedades/{id} {
+      allow read: if isAuth();
+      allow create, update: if isTopLevel()
+        || isDistrital(request.resource.data.districtId);
+      allow delete: if canDelete();
+    }
+
+    // ---- Casos Especiais ----
+    match /casos/{id} {
+      allow read: if isTopLevel()
+        || isDistrital(resource.data.districtId)
+        || isLocal(resource.data.churchId);
+      allow create: if isAuth();
+      allow update: if isTopLevel()
+        || isDistrital(resource.data.districtId);
+      allow delete: if canDelete();
+    }
+  }
+}
