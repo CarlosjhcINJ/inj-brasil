@@ -323,15 +323,20 @@ function renderApp() {
   populateMonthFilter();
 
   // Sincronização em tempo real — requer Realtime habilitado no Supabase Dashboard
-  const channel = supabase.channel('stats-sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'estatisticas' }, () => {
-      const active = document.querySelector('.section.active');
-      if (!active) return;
-      const sec = active.id.replace('section-','');
-      if (sec === 'dashboard' || sec === 'estatisticas') loadSection(sec);
-    })
-    .subscribe();
-  unsubscribers.push(() => supabase.removeChannel(channel));
+  try {
+    supabase.removeAllChannels();
+    const channel = supabase.channel('stats-sync-' + Date.now())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'estatisticas' }, () => {
+        const active = document.querySelector('.section.active');
+        if (!active) return;
+        const sec = active.id.replace('section-','');
+        if (sec === 'dashboard' || sec === 'estatisticas') loadSection(sec);
+      })
+      .subscribe();
+    unsubscribers.push(() => supabase.removeChannel(channel));
+  } catch(e) {
+    console.warn('Realtime não disponível:', e.message);
+  }
 
   navigate('dashboard');
 }
